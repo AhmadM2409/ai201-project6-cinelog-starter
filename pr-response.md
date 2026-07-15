@@ -1,58 +1,81 @@
-# PR Response: feature/watchlist
+# PR Response Doc — CineLog Watchlist Feature
 
-Thanks for the review, @dev-lead. I addressed all six review comments and verified the final implementation with the test suite.
+## AI Usage
 
-## Summary
+Codex was used to inspect the repository, implement changes, run tests, and help verify documentation and commit structure. Final decisions were checked against the actual CineLog code, tests, Git history, and assignment requirements before being written here.
 
-This PR adds a watchlist feature so users can save films they plan to watch later. Watchlist entries are separate from collection entries, use UUID film IDs consistently, prevent duplicate user/film pairs, and are returned newest-first.
+## Comment 1 — Rename
 
-## Review Responses
+**What I did:**
+I addressed the naming feedback by using `add_to_watchlist()` as the service function name instead of `save_to_watchlist()`. The final watchlist service follows the existing verb-to-noun convention already used by `add_to_collection()`, `remove_from_collection()`, and `get_collection()`.
 
-### 1. Keep film IDs as UUID strings
+**How I verified:**
+I inspected `services/watchlist_service.py` and confirmed the exported function is `add_to_watchlist(user_id, film_id)`. I also searched the repository for `save_to_watchlist` and confirmed no references remain. The route imports and calls `add_to_watchlist()`, and the watchlist tests import that same function.
 
-Updated the watchlist model and service to use `db.String(36)` foreign keys and pass `film_id` through as a UUID string. The service does not cast IDs to integers.
+## Comment 2 — Deduplication
 
-### 2. Follow service naming conventions
+**What I did:**
+I added duplicate handling that mirrors the `add_to_collection()` pattern. Before creating a `WatchlistEntry`, `add_to_watchlist()` queries for an existing row with the same `user_id` and `film_id`; if one exists, it raises `AlreadyInWatchlistError`. The model also has a `UniqueConstraint` on `(user_id, film_id)` named `unique_user_film_watchlist`.
 
-Renamed the watchlist service functions to match the repo's `verb_to_noun` convention:
+**How I verified:**
+I compared the implementation with `services/collection_service.py`, where `add_to_collection()` checks for an existing `CollectionEntry` before inserting. I also verified `tests/test_watchlist.py` includes `test_add_to_watchlist_duplicate_raises`, which confirms the second add raises `AlreadyInWatchlistError` and that only one row exists.
 
-- `add_to_watchlist()`
-- `remove_from_watchlist()`
-- `get_watchlist()`
+## Comment 3 — Missing test
 
-### 3. Prevent duplicate watchlist entries
+**What I did:**
+I added `test_add_to_watchlist_nonexistent_film_raises` for the missing nonexistent-film case. The test uses the same fake UUID value and expectation pattern as `test_add_to_collection_nonexistent_film_raises`.
 
-Added a `UniqueConstraint` on `(user_id, film_id)` in `WatchlistEntry` and a service-level duplicate check that raises `AlreadyInWatchlistError`. The API maps that conflict to HTTP 409.
+**How I verified:**
+I inspected both `tests/test_collection.py` and `tests/test_watchlist.py` to confirm the watchlist test is modeled after the collection test. I also ran the full suite and confirmed the final result was 14 passed.
 
-### 4. Add required service tests
+## Comment 4 — Default visibility
 
-Added `tests/test_watchlist.py` with coverage for:
+**My position:**
+`public=True` is the better default for CineLog watchlists if a visibility field is added, because CineLog is framed as a community film tracking app and watchlists are useful as shared discovery signals.
 
-- happy-path add
-- duplicate/conflict handling
-- nonexistent film IDs
-- newest-first ordering
-- removal behavior
+**Reasoning:**
+The current code does not yet include a `public` or `visibility` column, so there is no implemented default in `WatchlistEntry` to verify. As a product decision, though, public-by-default fits CineLog user behavior: users log films, rate them, build collections, and can use watchlists to show what they plan to watch next. That makes the watchlist part of the same social film-discovery loop as collections.
 
-### 5. Add complete API routes and error responses
+**Tradeoff acknowledged:**
+The privacy tradeoff is real. Some users may treat a watchlist as personal planning rather than public identity. If visibility is implemented later, the UI and API should make the default clear and allow users to choose private watchlists without friction.
 
-Added `routes/watchlist.py` and registered it in the Flask app. The endpoints now support:
+## Comment 5 — Sort order
 
-- `GET /watchlist/<user_id>`
-- `POST /watchlist/<user_id>/add`
-- `DELETE /watchlist/<user_id>/remove`
+**My position:**
+The implemented newest-first order by `date_added` is the right default for `get_watchlist()`.
 
-Missing `film_id` returns 400, nonexistent films return 404, duplicates return 409, and missing watchlist entries return 404.
+**Reasoning:**
+The current watchlist service orders entries with `WatchlistEntry.date_added.desc()`, matching `get_collection()` and the README description that watchlists return newest first. For a planning list, the most recently added film is usually the freshest intent and should be easiest to find.
 
-### 6. Update documentation
+**Engagement with reviewer's point:**
+Alphabetical sorting could still be useful, especially for longer watchlists where a user is trying to find a specific title. I would keep newest-first as the default and add an explicit sort option later, such as `?sort=title`, rather than changing the default behavior.
 
-Updated `README.md` to include the watchlist service, routes, tests, API overview, and data model.
+## Comment 6 — Rebase
 
-## Manual Test Plan
+**What conflicted:**
+I did not find evidence that a merge conflict occurred. The branch is based on the UUID-refactored `main` branch, which includes commit `07ca580 refactor: migrate film IDs from integer to UUID`.
 
-1. Run `pytest tests/`.
+**How I resolved it:**
+I kept the watchlist implementation consistent with the UUID-refactored models: `WatchlistEntry.user_id` and `WatchlistEntry.film_id` are `db.String(36)` foreign keys, and the service accepts UUID string IDs. No integer film-ID logic was introduced.
+
+**How I verified no conflict remains:**
+I inspected `models.py`, `services/watchlist_service.py`, and the Git history. `git log --merges main..HEAD` returned no merge commits on the feature branch, and `git diff --name-status main..HEAD` shows the expected watchlist, docs, and test changes. The full test suite passed with 14 passed.
+
+## PR Description
+
+This PR adds the CineLog watchlist feature. Users can add films they plan to watch, remove films from that list, and retrieve the list newest-first through the new `/watchlist/<user_id>` endpoints.
+
+The visibility-default decision is to use `public=True` if visibility is added, because CineLog is a community film tracking app and public watchlists support discovery. The privacy tradeoff should be handled by making the setting visible and easy to change.
+
+The sort-order decision is to keep newest-first by `date_added` as the default because recent additions best represent current watch intent. Alphabetical sorting can be added later as an explicit option for users managing longer watchlists.
+
+Manual testing instructions:
+
+1. Run `python -m pytest tests/` and confirm the suite reports 14 passed.
 2. Start the app with `python app.py`.
-3. Create a user and film in the database, then POST `{"film_id": "<uuid>"}` to `/watchlist/<user_id>/add`.
-4. Confirm `GET /watchlist/<user_id>` returns that film newest-first.
-5. Confirm adding the same film again returns 409.
-6. Confirm `DELETE /watchlist/<user_id>/remove` removes the film and a second delete returns 404.
+3. Create or use an existing user and film in the local database.
+4. Send `POST /watchlist/<user_id>/add` with `{"film_id": "<uuid>"}` and confirm the response is 201 with the created watchlist entry.
+5. Send the same POST again and confirm the response is 409 for the duplicate.
+6. Send `GET /watchlist/<user_id>` and confirm the film appears in newest-first order.
+7. Send `DELETE /watchlist/<user_id>/remove` with the same `film_id` and confirm the response is 200.
+8. Send the same DELETE again and confirm the response is 404 because the film is no longer in the watchlist.
