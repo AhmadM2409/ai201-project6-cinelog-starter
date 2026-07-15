@@ -61,6 +61,10 @@ I kept the watchlist implementation consistent with the UUID-refactored models: 
 **How I verified no conflict remains:**
 I inspected `models.py`, `services/watchlist_service.py`, and the Git history. `git log --merges main..HEAD` returned no merge commits on the feature branch, and `git diff --name-status main..HEAD` shows the expected watchlist, docs, and test changes. The full test suite passed with 14 passed.
 
+### Git History Screenshot
+
+![Clean conventional commit history](Screenshot/git-log.png)
+
 ## PR Description
 
 This PR adds the CineLog watchlist feature. Users can add films they plan to watch, remove films from that list, and retrieve the list newest-first through the new `/watchlist/<user_id>` endpoints.
